@@ -1,16 +1,18 @@
+from datetime import datetime, timezone, timedelta
+import os
+
+from dotenv import load_dotenv
 from flask import Flask, request, jsonify, render_template
 from pymongo import MongoClient
-from datetime import datetime, timezone
-from dotenv import load_dotenv
-import os
 
 load_dotenv()
 
 app = Flask(__name__)
 
-MONGO_URI = os.getenv("MONGO_URI")
-DB_NAME = os.getenv("MONGO_DB")
-COLLECTION_NAME = os.getenv("MONGO_COLLECTION")
+# Database configuration (loaded from .env)
+MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
+DB_NAME = os.getenv("MONGO_DB", "github")
+COLLECTION_NAME = os.getenv("MONGO_COLLECTION", "events")
 
 client = MongoClient(MONGO_URI)
 db = client[DB_NAME]
@@ -18,6 +20,7 @@ events = db[COLLECTION_NAME]
 
 
 def parse_github_datetime(value):
+    """Parse a GitHub ISO-8601 timestamp into a UTC-aware datetime."""
     if not value:
         return datetime.now(timezone.utc)
     try:
@@ -31,14 +34,17 @@ def parse_github_datetime(value):
 
 
 def to_iso_utc(value):
+    """Serialize a datetime as ISO-8601 UTC string."""
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
+    """Receive GitHub webhook events and store relevant details."""
     event = request.headers.get("X-GitHub-Event")
     data = request.json or {}
 
     if event == "push":
+        # Push event schema mapping
         ref = data.get("ref", "")
         branch = ref.split("/")[-1] if ref else ""
         timestamp = parse_github_datetime(
@@ -61,6 +67,7 @@ def webhook():
                 events.insert_one(doc)
 
     if event == "pull_request":
+        # Pull request and merge events are sent under pull_request
         pull_request = data.get("pull_request") or {}
         action = data.get("action")
         is_merge = action == "closed" and pull_request.get("merged") is True
@@ -91,11 +98,15 @@ def webhook():
 
 @app.route("/events")
 def get_events():
+    """Return stored events as JSON, filtered by refresh window when requested."""
     since = request.args.get("since")
     limit = int(request.args.get("limit", 50))
+    window_seconds = int(request.args.get("window", 15))
     query = {}
     if since:
-        query["timestamp"] = {"$gt": parse_github_datetime(since)}
+        since_dt = parse_github_datetime(since)
+        window_start = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+        query["timestamp"] = {"$gt": max(since_dt, window_start)}
 
     cursor = events.find(query, {"_id": 0}).sort("timestamp", 1).limit(limit)
     data = []

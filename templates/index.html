@@ -57,6 +57,7 @@
       const list = document.getElementById("list");
       const status = document.getElementById("status");
       const seen = new Set();
+      const refreshWindowSeconds = 15;
       let lastSeen = null;
 
       function ordinal(value) {
@@ -108,7 +109,9 @@
 
       async function load() {
         const url = lastSeen
-          ? `/events?since=${encodeURIComponent(lastSeen)}`
+          ? `/events?since=${encodeURIComponent(
+              lastSeen,
+            )}&window=${refreshWindowSeconds}`
           : "/events?limit=20";
 
         const res = await fetch(url);
