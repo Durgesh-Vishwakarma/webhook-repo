@@ -1,0 +1,144 @@
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GitHub Events</title>
+    <style>
+      body {
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        background: #f7f7fb;
+        color: #1f2430;
+        margin: 0;
+        padding: 32px;
+      }
+      .container {
+        max-width: 900px;
+        margin: 0 auto;
+        background: #ffffff;
+        border-radius: 12px;
+        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+        padding: 24px 28px;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 24px;
+      }
+      .status {
+        color: #6b7280;
+        font-size: 14px;
+        margin-bottom: 16px;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      li {
+        padding: 12px 14px;
+        border: 1px solid #eef1f5;
+        border-radius: 8px;
+        margin-bottom: 10px;
+        background: #fbfbfd;
+      }
+      .empty {
+        color: #9ca3af;
+        font-style: italic;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>GitHub Events</h1>
+      <div class="status" id="status">Waiting for events...</div>
+      <ul id="list"></ul>
+    </div>
+
+    <script>
+      const list = document.getElementById("list");
+      const status = document.getElementById("status");
+      const seen = new Set();
+      let lastSeen = null;
+
+      function ordinal(value) {
+        const suffixes = ["th", "st", "nd", "rd"];
+        const v = value % 100;
+        return value + (suffixes[(v - 20) % 10] || suffixes[v] || suffixes[0]);
+      }
+
+      function formatTimestamp(value) {
+        const date = new Date(value);
+        const day = ordinal(date.getUTCDate());
+        const month = date.toLocaleString("en-US", {
+          month: "long",
+          timeZone: "UTC",
+        });
+        const year = date.getUTCFullYear();
+        let hours = date.getUTCHours();
+        const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+        const ampm = hours >= 12 ? "PM" : "AM";
+        hours = hours % 12 || 12;
+        return `${day} ${month} ${year} - ${hours}:${minutes} ${ampm} UTC`;
+      }
+
+      function formatMessage(event) {
+        const timestamp = formatTimestamp(event.timestamp);
+        if (event.action === "PUSH") {
+          return `${event.author} pushed to ${event.to_branch} on ${timestamp}`;
+        }
+        if (event.action === "MERGE") {
+          return `${event.author} merged branch '${event.from_branch}' to '${event.to_branch}' on ${timestamp}`;
+        }
+        return `${event.author} submitted a pull request from ${event.from_branch} to ${event.to_branch} on ${timestamp}`;
+      }
+
+      function renderEvent(event, prepend = false) {
+        const key = `${event.request_id}-${event.action}`;
+        if (seen.has(key)) {
+          return;
+        }
+        seen.add(key);
+        const item = document.createElement("li");
+        item.textContent = formatMessage(event);
+        if (prepend) {
+          list.prepend(item);
+        } else {
+          list.appendChild(item);
+        }
+      }
+
+      async function load() {
+        const url = lastSeen
+          ? `/events?since=${encodeURIComponent(lastSeen)}`
+          : "/events?limit=20";
+
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!Array.isArray(data)) {
+          status.textContent = "Waiting for events...";
+          return;
+        }
+
+        if (!lastSeen) {
+          list.innerHTML = "";
+          if (data.length === 0) {
+            const empty = document.createElement("li");
+            empty.className = "empty";
+            empty.textContent =
+              "No events yet. Push or open a PR to see updates.";
+            list.appendChild(empty);
+          }
+        }
+
+        data.forEach((event) => renderEvent(event, true));
+        if (data.length > 0) {
+          lastSeen = data[data.length - 1].timestamp;
+          status.textContent = `Last updated: ${formatTimestamp(lastSeen)}`;
+        }
+      }
+
+      load();
+      setInterval(load, 15000);
+    </script>
+  </body>
+</html>
